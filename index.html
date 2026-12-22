@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prototype: Agent readiness states in chat</title>
+<style>
+  :root{
+    --bg:#11161c; --panel:#161c23; --panel2:#1c232c; --line:#2b333d;
+    --text:#e6e9ee; --muted:#9aa4b2; --blue:#4c8fe0; --blue2:#3a78c4;
+    --green:#3fb07f; --amber:#e0a23c; --red:#e05a5a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#0b0f14;color:var(--text);font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  .demo-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px 16px;background:#0b0f14;border-bottom:1px solid var(--line)}
+  .demo-bar .label{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em;margin-right:6px}
+  .demo-bar button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit;font-size:13px;cursor:pointer}
+  .demo-bar button.active{border-color:var(--blue);color:#fff;background:#1d2b3d}
+  .demo-bar .sep{width:1px;height:22px;background:var(--line);margin:0 4px}
+  .demo-bar .hint{color:var(--muted);font-size:12px;margin-left:auto}
+  .app{display:flex;height:calc(100vh - 55px);min-height:560px}
+  .side{width:260px;background:var(--panel);border-right:1px solid var(--line);padding:20px 16px;flex-shrink:0}
+  .side h1{font-size:20px;margin:0 0 18px}
+  .newchat{width:100%;padding:9px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--text);font:inherit;margin-bottom:18px}
+  .side .month{color:var(--muted);font-size:12px;margin-bottom:8px}
+  .side .item{background:#1d2836;border-radius:6px;padding:10px}
+  .side .item small{display:block;color:var(--muted);margin-top:2px}
+  .main{flex:1;display:flex;flex-direction:column;background:var(--bg);min-width:0}
+  .top{display:flex;justify-content:center;padding:16px;border-bottom:1px solid var(--line)}
+  .selector{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:6px;padding:7px 12px}
+  .tag{background:var(--panel2);border-radius:4px;padding:1px 6px;font-size:12px}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block}
+  .thread{flex:1;overflow:auto;padding:24px max(24px,8%)}
+  .msg-user{display:flex;justify-content:flex-end;margin:12px 0}
+  .msg-user div{background:var(--panel2);border-radius:16px;padding:9px 14px;max-width:70%}
+  .msg-bot{margin:12px 0;max-width:80%}
+  .status{border:1px solid var(--line);border-radius:10px;padding:16px 18px;background:var(--panel);margin:8px 0 16px}
+  .status-head{display:flex;align-items:center;gap:10px;font-weight:600;font-size:15px}
+  .status p{margin:8px 0 0;color:var(--muted)}
+  .status .meta{display:flex;gap:16px;margin-top:12px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+  .status a{color:var(--blue);text-decoration:none}
+  .spinner{width:16px;height:16px;border:2px solid #3b4a5c;border-top-color:var(--amber);border-radius:50%;animation:spin 1s linear infinite}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .status.ready{border-color:#245c45}
+  .status.failed{border-color:#6b2e2e}
+  .status.current{border-color:#5c4320}
+  .err{margin-top:10px;background:#0e1318;border:1px solid var(--line);border-radius:6px;padding:10px;font:12px/1.5 ui-monospace,Menlo,monospace;color:#cfd6df}
+  .err .t{display:inline-block;background:var(--panel2);color:var(--muted);padding:1px 6px;border-radius:4px;margin-bottom:6px}
+  .row-btns{display:flex;gap:8px;justify-content:flex-end;margin-top:12px}
+  .row-btns button{padding:6px 12px;border-radius:6px;font:inherit;border:1px solid var(--line);background:transparent;color:var(--text)}
+  .row-btns .primary{background:var(--blue);border-color:var(--blue);color:#fff}
+  .composer{padding:14px max(24px,8%) 18px;border-top:1px solid var(--line)}
+  .inputwrap{display:flex;align-items:center;gap:8px;border:1px solid var(--blue2);border-radius:8px;padding:6px 6px 6px 14px;background:var(--bg)}
+  .inputwrap input{flex:1;background:transparent;border:0;outline:0;color:var(--text);font:inherit;padding:8px 0}
+  .send{border:0;border-radius:6px;padding:8px 14px;font:inherit;font-weight:600;background:var(--blue);color:#fff;cursor:pointer;position:relative}
+  .send:disabled{background:#2a323c;color:#6f7a87;cursor:not-allowed}
+  .send-wrap{position:relative}
+  .send-wrap .tip{display:none;position:absolute;bottom:calc(100% + 8px);right:0;white-space:nowrap;background:#2a323c;color:var(--text);font-size:12px;padding:5px 8px;border-radius:5px}
+  .send-wrap:hover .tip.on{display:block}
+  .foot{text-align:center;color:var(--muted);font-size:12px;margin-top:8px}
+  .draftnote{color:var(--muted);font-size:12px;margin-top:6px;min-height:16px}
+  .typing{color:var(--muted);font-style:italic}
+  .toast{position:fixed;right:20px;bottom:20px;background:#1d2b3d;border:1px solid var(--blue2);border-radius:8px;padding:12px 14px;display:none;max-width:300px}
+  .toast b{display:block;margin-bottom:2px}
+  .banner-label{position:fixed;left:16px;bottom:14px;font-size:11px;color:#6f7a87}
+</style>
+</head>
+<body>
+
+<div class="demo-bar">
+  <span class="label">Prototype</span>
+  <button id="b-current">Current experience</button>
+  <span class="sep"></span>
+  <button id="b-flow" class="active">Proposed: play full flow</button>
+  <button id="b-getting">Getting ready</button>
+  <button id="b-ready">Ready</button>
+  <button id="b-failed">Setup failed</button>
+  <span class="hint">In "play full flow", 1 second = 1 minute of setup</span>
+</div>
+
+<div class="app">
+  <aside class="side">
+    <h1>Chat with agents</h1>
+    <button class="newchat">+ New chat</button>
+    <div class="month">December 2026</div>
+    <div class="item">First chat<small>workspace.default.quickstart_agent · v1</small></div>
+  </aside>
+
+  <main class="main">
+    <div class="top">
+      <div class="selector">
+        <span class="dot" id="sel-dot"></span>
+        <span>workspace.default.quickstart_agent</span>
+        <span class="tag">v1</span>
+        <span id="sel-state" style="color:var(--muted);font-size:12px"></span>
+      </div>
+    </div>
+
+    <div class="thread" id="thread"></div>
+
+    <div class="composer">
+      <div class="inputwrap">
+        <input id="input" placeholder="Start typing ..." autocomplete="off">
+        <span class="send-wrap">
+          <span class="tip" id="tip">Available when your agent is ready</span>
+          <button class="send" id="send">Send</button>
+        </span>
+      </div>
+      <div class="draftnote" id="draftnote"></div>
+      <div class="foot">Always review the accuracy of responses</div>
+    </div>
+  </main>
+</div>
+
+<div class="toast" id="toast"><b>Your agent is ready</b>quickstart_agent can now answer questions.</div>
+<div class="banner-label">Illustrative prototype for a PRD — not a real product page</div>
+
+<script>
+const thread = document.getElementById('thread');
+const input = document.getElementById('input');
+const send = document.getElementById('send');
+const tip = document.getElementById('tip');
+const draftnote = document.getElementById('draftnote');
+const selDot = document.getElementById('sel-dot');
+const selState = document.getElementById('sel-state');
+const toast = document.getElementById('toast');
+
+let mode = 'flow';      // current | flow | getting | ready | failed
+let state = 'getting';  // getting | ready | failed (for proposed modes)
+let elapsed = 0;        // minutes
+let timer = null;
+let messages = [];
+
+function fmt(min){ return min < 1 ? 'less than a minute' : (min === 1 ? '1 min' : min + ' min'); }
+
+function setActive(id){
+  document.querySelectorAll('.demo-bar button').forEach(b => b.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+}
+
+function statusCard(){
+  if (mode === 'current') return '';
+  if (state === 'getting') {
+    const long = elapsed > 15;
+    return `<div class="status">
+      <div class="status-head"><span class="spinner"></span>${long ? 'This is taking longer than usual' : 'Your agent is getting ready'}</div>
+      <p>${long
+        ? 'Setup usually finishes within 15 minutes. You can keep waiting or check the deployment status.'
+        : 'Setup usually takes up to 15 minutes. You can draft your first question now, or leave and come back. Your draft is kept.'}</p>
+      <div class="meta"><span>Setup started ${fmt(elapsed)} ago</span><a href="#" onclick="return false">View deployment status</a></div>
+    </div>`;
+  }
+  if (state === 'ready' && !messages.length) {
+    return `<div class="status ready">
+      <div class="status-head"><span class="dot" style="background:var(--green)"></span>Your agent is ready</div>
+      <p>Send your first question. The first answer can take a little longer than the following ones.</p>
+    </div>`;
+  }
+  if (state === 'failed') {
+    return `<div class="status failed">
+      <div class="status-head"><span class="dot" style="background:var(--red)"></span>Setup failed</div>
+      <p>Your agent could not be deployed. Waiting will not fix this. Check the logs to see what went wrong.</p>
+      <div class="meta"><a href="#" onclick="return false">View logs</a><a href="#" onclick="return false">Back to quickstart</a></div>
+    </div>`;
+  }
+  return '';
+}
+
+function render(){
+  let html = '';
+  if (mode === 'current') {
+    html += messages.map(m => m.role === 'user'
+      ? `<div class="msg-user"><div>${esc(m.text)}</div></div>`
+      : `<div class="status current">
+          <div style="display:flex;gap:8px;align-items:center"><span style="color:var(--amber)">⚠</span> The endpoint workspace.default.quickstart_agent has encountered an error and responded with the following:</div>
+          <div class="err"><span class="t">InternalError</span><br>{"error_code":"ENDPOINT_NOT_FOUND","message":"The given endpoint is not ready to serve traffic yet, please retry later."}</div>
+          <div class="row-btns"><button>↻ Retry</button><button class="primary">Reset chat</button></div>
+        </div>`).join('');
+    if (!messages.length) html = `<p style="color:var(--muted);text-align:center;margin-top:40px">Today: nothing tells the user the agent is still deploying. Type a question and press Send.</p>`;
+  } else {
+    html += statusCard();
+    html += messages.map(m => m.role === 'user'
+      ? `<div class="msg-user"><div>${esc(m.text)}</div></div>`
+      : `<div class="msg-bot ${m.typing ? 'typing' : ''}">${esc(m.text)}</div>`).join('');
+  }
+  thread.innerHTML = html;
+  thread.scrollTop = thread.scrollHeight;
+
+  // composer
+  const locked = mode !== 'current' && state !== 'ready';
+  send.disabled = locked || (mode !== 'current' && state === 'failed');
+  input.disabled = mode !== 'current' && state === 'failed';
+  tip.classList.toggle('on', locked && state === 'getting');
+  tip.textContent = state === 'failed' ? 'Setup failed' : 'Available when your agent is ready';
+  draftnote.textContent = (mode !== 'current' && state === 'getting' && input.value.trim())
+    ? 'Draft saved. Send unlocks automatically when your agent is ready.' : '';
+
+  // selector status
+  if (mode === 'current') { selDot.style.background = 'transparent'; selState.textContent = ''; }
+  else if (state === 'getting') { selDot.style.background = 'var(--amber)'; selState.textContent = 'Getting ready'; }
+  else if (state === 'ready') { selDot.style.background = 'var(--green)'; selState.textContent = 'Ready'; }
+  else { selDot.style.background = 'var(--red)'; selState.textContent = 'Setup failed'; }
+}
+
+function esc(s){ return s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function stop(){ if (timer) { clearInterval(timer); timer = null; } toast.style.display = 'none'; }
+
+function start(newMode){
+  stop();
+  mode = newMode; messages = []; elapsed = 0;
+  if (newMode === 'current') { state = 'getting'; setActive('b-current'); }
+  if (newMode === 'getting') { state = 'getting'; elapsed = 4; setActive('b-getting'); }
+  if (newMode === 'ready')   { state = 'ready'; setActive('b-ready'); }
+  if (newMode === 'failed')  { state = 'failed'; elapsed = 7; setActive('b-failed'); }
+  if (newMode === 'flow') {
+    state = 'getting'; setActive('b-flow');
+    timer = setInterval(() => {
+      elapsed++;
+      if (elapsed >= 11) {
+        clearInterval(timer); timer = null; state = 'ready';
+        toast.style.display = 'block'; setTimeout(() => toast.style.display = 'none', 3500);
+      }
+      render();
+    }, 1000);
+  }
+  render();
+}
+
+function submit(){
+  const text = input.value.trim();
+  if (!text || send.disabled) return;
+  messages.push({role:'user', text});
+  input.value = '';
+  if (mode === 'current') { messages.push({role:'error'}); render(); return; }
+  messages.push({role:'bot', text:'Thinking…', typing:true});
+  render();
+  setTimeout(() => {
+    messages[messages.length - 1] = {role:'bot', text:"Yes, I'm your deployed quickstart agent. I can look up the Bakehouse sales data or run Python to answer your questions. What would you like to know?"};
+    render();
+  }, 1400);
+}
+
+send.addEventListener('click', submit);
+input.addEventListener('keydown', e => { if (e.key === 'Enter') submit(); });
+input.addEventListener('input', render);
+document.getElementById('b-current').onclick = () => start('current');
+document.getElementById('b-flow').onclick = () => start('flow');
+document.getElementById('b-getting').onclick = () => start('getting');
+document.getElementById('b-ready').onclick = () => start('ready');
+document.getElementById('b-failed').onclick = () => start('failed');
+
+start('flow');
+</script>
+</body>
+</html>
